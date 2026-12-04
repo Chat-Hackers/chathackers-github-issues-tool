@@ -83,7 +83,8 @@ npm run dev             # builds, starts on port 5077, writes github-issues.json
    - Payload URL: `<tool_url>/github`
    - Content type: `application/json`
    - Secret: the repo's own secret. Press 🔑 next to the repo in the dashboard to see or copy it.
-   - Events: *Let me select individual events* → **Issues** only
+   - Events: *Let me select individual events* → **Issues** only (add **Issue comments** too if the
+     tool has `GITHUB_COMMENT_PREFIX` set and you want those comments posted; see below)
 
    GitHub sends a ping straight away; a green tick in *Recent Deliveries* means it reached the tool.
 5. Open an issue. It should appear in the group within a few seconds.
@@ -101,7 +102,25 @@ webhook's Payload URL.
 | `DASHBOARD_PASSWORD` | password for the dashboard controls; empty turns them off |
 | `GITHUB_ISSUE_ACTIONS` | which actions to post, default `opened` (e.g. `opened,reopened,closed`) |
 | `GITHUB_BODY_PREVIEW` | characters of the issue text to include, default `200`, `0` for none |
+| `GITHUB_COMMENT_PREFIX` | also post **new comments that start with this** (e.g. `📣`), default empty: comments are never posted |
+| `GITHUB_COMMENT_PREVIEW` | characters of such a comment to include, default `500` |
 | `PORT` | default `5077` |
+
+## Posting comments too
+
+Set `GITHUB_COMMENT_PREFIX` (for example `📣`) and tick **Issue comments** on a repo's webhook. The tool then
+also posts any **new** comment on an issue that **starts with the prefix**, so a repo can send the group a
+message on an existing issue, for example a scheduled reminder. Everything else is left out: ordinary
+replies, edits, deletions and comments on pull requests.
+
+```
+📣 Comment on #12 Application: Jane Doe in owner/repo
+by github-actions[bot]
+
+Reminder: it's been a week. Has the onboarding call happened?
+
+https://github.com/owner/repo/issues/12#issuecomment-123
+```
 
 ## Notes
 

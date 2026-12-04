@@ -19,7 +19,7 @@ browser ──GET / + /api/admin/*──▶ tool  (dashboard)
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /github` | GitHub `issues` webhook. Reads `repository.full_name`, checks the HMAC (`X-Hub-Signature-256`) against **that repo's own secret** (404 if it has none), filters by `GITHUB_ISSUE_ACTIONS`, skips PRs and repeat deliveries, then posts to every linked group. |
+| `POST /github` | GitHub `issues` webhook (and `issue_comment`: only new comments on issues that start with `GITHUB_COMMENT_PREFIX`, when it is set). Reads `repository.full_name`, checks the HMAC (`X-Hub-Signature-256`) against **that repo's own secret** (404 if it has none), filters by `GITHUB_ISSUE_ACTIONS`, skips PRs and repeat deliveries, then posts to every linked group. |
 | `POST /` | Chat events from the hub (`{ event, botUserId }`). Records the group as seen and handles `!github link/unlink/list/help`. |
 | `GET /` | Dashboard ([web/index.html](web/index.html), built into `src/dashboard.generated.ts` by `scripts/embed-dashboard.mjs`). |
 | `GET /api/status` | Public status: which settings are present, never their values. |

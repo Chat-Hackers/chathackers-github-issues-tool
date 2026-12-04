@@ -21,6 +21,8 @@ const config: Config = {
     dashboardPassword: env.DASHBOARD_PASSWORD || undefined,
     issueActions: (env.GITHUB_ISSUE_ACTIONS || "opened").split(",").map(s => s.trim()).filter(Boolean),
     bodyPreview: Number(env.GITHUB_BODY_PREVIEW ?? 200),
+    commentPrefix: (env.GITHUB_COMMENT_PREFIX || "").trim(),
+    commentPreview: Number(env.GITHUB_COMMENT_PREVIEW ?? 500),
     dataFile: env.DATA_FILE || "./data/links.json",
 };
 
