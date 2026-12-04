@@ -101,7 +101,7 @@ webhook's Payload URL.
 | `github_tool_secret` | the `secret` in the registration JSON |
 | `DASHBOARD_PASSWORD` | password for the dashboard controls; empty turns them off |
 | `GITHUB_ISSUE_ACTIONS` | which actions to post, default `opened` (e.g. `opened,reopened,closed`) |
-| `GITHUB_BODY_PREVIEW` | characters of the issue text to include, default `200`, `0` for none |
+| `GITHUB_BODY_PREVIEW` | characters of the issue text to include, default `200`, `0` for none. The text keeps its paragraphs; GitHub's backslash escapes are dropped and `**bold**` becomes chat `*bold*` |
 | `GITHUB_COMMENT_PREFIX` | also post **new comments that start with this** (e.g. `📣`), default empty: comments are never posted |
 | `GITHUB_COMMENT_PREVIEW` | characters of such a comment to include, default `500` |
 | `PORT` | default `5077` |
