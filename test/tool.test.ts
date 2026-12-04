@@ -183,6 +183,19 @@ test("a new comment starting with the prefix is posted; other comments are not",
     assert.equal(sentToHub.length, before + 2, "only the two created, prefixed, non-PR comments are posted");
 });
 
+test("GitHub markdown escapes and bold are turned into chat-friendly text, keeping paragraphs", async () => {
+    const before = sentToHub.length;
+    const payload = issuePayload();
+    payload.issue.body = "**Message**\n\nHi\\. See example\\.org\n\n\n\n---";
+    const res = await webhook(payload);
+    assert.equal(res.status, 200);
+    const message = sentToHub.at(-1)!.body.message;
+    assert.equal(sentToHub.length, before + 1);
+    assert.match(message, /\*Message\*\n\nHi\. See example\.org/);
+    assert.doesNotMatch(message, /\\|\*\*/, "no backslash escapes or double asterisks reach the chat");
+    assert.doesNotMatch(message, /\n\n\n/, "runs of blank lines are squeezed to one");
+});
+
 test("one repo's secret can't be used to post as another repo", async () => {
     await chat("!github link other-org/other-repo");
     const other = await (await admin("secret", { repo: "other-org/other-repo" })).json() as any;

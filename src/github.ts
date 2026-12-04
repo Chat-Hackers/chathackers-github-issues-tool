@@ -21,6 +21,22 @@ export function verifySignature(secret: string, rawBody: Buffer, header: string 
     return given.length === expected.length && crypto.timingSafeEqual(given, expected);
 }
 
+// GitHub markdown reads badly in WhatsApp/Signal: drop backslash escapes (\. \* …),
+// turn **bold** into chat *bold*, and keep paragraphs but squeeze runs of blank lines.
+export function chatText(md: string) {
+    return md
+        .replace(/\r\n?/g, "\n")
+        .replace(/\\([\\`*_{}\[\]()#+\-.!|>~<])/g, "$1")
+        .replace(/\*\*(.+?)\*\*/g, "*$1*")
+        .replace(/[ \t]+\n/g, "\n")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+}
+
+function preview(text: string, max: number) {
+    return text.length > max ? text.slice(0, max).trimEnd() + "…" : text;
+}
+
 const ACTION_TEXT: Record<string, string> = {
     opened: "🐙 New issue",
     reopened: "🔁 Issue reopened",
@@ -44,8 +60,8 @@ export function formatIssueMessage(payload: any, bodyPreview: number) {
     if (labels.length) lines.push(`Labels: ${labels.join(", ")}`);
 
     if (action === "opened" && bodyPreview > 0 && issue.body?.trim()) {
-        const body = issue.body.replace(/\s+/g, " ").trim();
-        lines.push("", body.length > bodyPreview ? body.slice(0, bodyPreview).trimEnd() + "…" : body);
+        const body = chatText(issue.body);
+        if (body) lines.push("", preview(body, bodyPreview));
     }
 
     lines.push("", issue.html_url);
@@ -53,12 +69,12 @@ export function formatIssueMessage(payload: any, bodyPreview: number) {
 }
 
 // A new comment that starts with the configured prefix (see GITHUB_COMMENT_PREFIX).
-export function formatCommentMessage(payload: any, prefix: string, preview: number) {
+export function formatCommentMessage(payload: any, prefix: string, max: number) {
     const { issue, comment, repository } = payload;
     const lines = [`${prefix} Comment on #${issue.number} ${issue.title} in ${repository.full_name}`];
     if (comment.user?.login) lines.push(`by ${comment.user.login}`);
-    const body = String(comment.body ?? "").trim().slice(prefix.length).replace(/\s+/g, " ").trim();
-    if (preview > 0 && body) lines.push("", body.length > preview ? body.slice(0, preview).trimEnd() + "…" : body);
+    const body = chatText(String(comment.body ?? "").trim().slice(prefix.length));
+    if (max > 0 && body) lines.push("", preview(body, max));
     lines.push("", comment.html_url);
     return lines.join("\n");
 }
