@@ -6,7 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { createApp } from "../src/app";
+import { DASHBOARD_HTML } from "../src/dashboard.generated";
 import { parseRepo } from "../src/github";
+import { FileStore, PostgresStore } from "../src/store";
 import { Config } from "../src/types";
 
 const WEBHOOK_SECRET = "test-webhook-secret";
@@ -43,11 +45,16 @@ before(async () => {
         bodyPreview: 40,
         dataFile: path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gh-tool-")), "links.json"),
     };
-    tool = http.createServer(createApp(config));
+    // TEST_DATABASE_URL runs the same tests against Postgres (needs an empty database)
+    const store = process.env.TEST_DATABASE_URL ? new PostgresStore(process.env.TEST_DATABASE_URL) : new FileStore(config.dataFile);
+    tool = http.createServer(createApp(config, store));
     toolUrl = `http://localhost:${await listen(tool)}`;
 });
 
-after(() => { tool.close(); hub.close(); });
+after(async () => {
+    await admin("forget", { roomId: ROOM });
+    tool.close(); hub.close();
+});
 
 function chat(body: string) {
     return fetch(toolUrl, {
@@ -188,4 +195,9 @@ test("dashboard rename, test message, bad input and unknown group", async () => 
 test("dashboard page is served", async () => {
     const html = await (await fetch(toolUrl)).text();
     assert.match(html, /Link repo/);
+});
+
+test("built-in dashboard matches web/index.html (run node scripts/embed-dashboard.mjs after editing it)", () => {
+    const html = fs.readFileSync(path.join(__dirname, "../../web/index.html"), "utf8");
+    assert.equal(DASHBOARD_HTML, html);
 });

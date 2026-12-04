@@ -3,13 +3,14 @@
   "version": "1.0.0",
   "description": "Chat Hackers tool: posts in a WhatsApp/Signal group whenever a linked GitHub repo gets a new issue",
   "scripts": {
-    "build": "npx tsc",
+    "build": "node scripts/embed-dashboard.mjs && npx tsc",
     "start": "node dist/src/index.js",
     "dev": "npm run build && npm start",
     "test": "npm run build && node --test dist/test/*.test.js"
   },
   "license": "ISC",
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
     "dotenv": "^17.2.3",
     "express": "^5.1.0"
   },

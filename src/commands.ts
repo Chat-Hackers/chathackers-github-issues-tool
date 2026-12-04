@@ -1,5 +1,5 @@
 import { parseRepo } from "./github";
-import { LinkStore } from "./store";
+import { Store } from "./store";
 import { Config, MatrixEvent } from "./types";
 
 export const PREFIX = "!github";
@@ -26,7 +26,7 @@ function help(config: Config) {
     ].join("\n");
 }
 
-export function handleCommand(event: MatrixEvent, store: LinkStore, config: Config): string {
+export async function handleCommand(event: MatrixEvent, store: Store, config: Config): Promise<string> {
     const [, sub = "help", arg = ""] = event.content.body.trim().split(/\s+/);
     const room = event.room_id;
 
@@ -35,8 +35,7 @@ export function handleCommand(event: MatrixEvent, store: LinkStore, config: Conf
         case "add": {
             const repo = parseRepo(arg);
             if (!repo) return "Which repo? Send e.g. !github link CampaignLab/my-repo";
-            const isNew = store.link(repo, room);
-            return isNew
+            return await store.link(repo, room)
                 ? `👍 Linked ${repo}. New issues will be posted here once the repo's webhook points to ${config.toolUrl}/github (send !github help for the steps).`
                 : `${repo} is already linked to this group.`;
         }
@@ -44,10 +43,10 @@ export function handleCommand(event: MatrixEvent, store: LinkStore, config: Conf
         case "remove": {
             const repo = parseRepo(arg);
             if (!repo) return "Which repo? Send e.g. !github unlink CampaignLab/my-repo";
-            return store.unlink(repo, room) ? `👋 Unlinked ${repo}.` : `${repo} wasn't linked to this group.`;
+            return await store.unlink(repo, room) ? `👋 Unlinked ${repo}.` : `${repo} wasn't linked to this group.`;
         }
         case "list": {
-            const repos = store.reposFor(room);
+            const repos = await store.reposFor(room);
             return repos.length ? `Linked repos:\n${repos.map(r => `• ${r}`).join("\n")}` : "No repos linked yet. Send !github link owner/repo";
         }
         default:

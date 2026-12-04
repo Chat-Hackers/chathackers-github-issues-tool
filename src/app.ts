@@ -1,19 +1,16 @@
-import express from "express";
-import path from "path";
+import express, { NextFunction, Request, Response } from "express";
 import { adminRoutes } from "./admin";
 import { handleCommand, isCommand } from "./commands";
+import { DASHBOARD_HTML } from "./dashboard.generated";
 import { formatIssueMessage, verifySignature } from "./github";
 import { sendToGroup } from "./hub";
-import { LinkStore } from "./store";
+import { Store } from "./store";
 import { Config, MatrixEvent } from "./types";
 
-export function createApp(config: Config, log: (msg: string, extra?: object) => void = () => {}) {
-    const app = express();
-    const store = new LinkStore(config.dataFile);
-    let botUserId: string | undefined;
+export type Log = (msg: string, extra?: object) => void;
 
-    // GitHub retries deliveries it thinks failed; don't post the same one twice.
-    const seenDeliveries = new Set<string>();
+export function createApp(config: Config, store: Store, log: Log = () => {}) {
+    const app = express();
 
     // ---- GitHub webhook: needs the raw body to check the signature ----
     app.post("/github", express.raw({ type: "*/*", limit: "5mb" }), async (req, res) => {
@@ -43,14 +40,12 @@ export function createApp(config: Config, log: (msg: string, extra?: object) => 
             return res.send({ success: true, message: `ignored issue action ${payload.action}` });
         if (payload.issue?.pull_request) return res.send({ success: true, message: "ignored pull request" });
 
-        if (delivery) {
-            if (seenDeliveries.has(delivery)) return res.send({ success: true, message: "already delivered" });
-            seenDeliveries.add(delivery);
-            if (seenDeliveries.size > 1000) seenDeliveries.delete(seenDeliveries.values().next().value!);
-        }
+        // GitHub retries deliveries it thinks failed; don't post the same one twice.
+        if (delivery && !await store.claimDelivery(delivery))
+            return res.send({ success: true, message: "already delivered" });
 
         const repo = payload.repository?.full_name ?? "";
-        const rooms = store.roomsFor(repo);
+        const rooms = await store.roomsFor(repo);
         log("issue event", { repo, action: payload.action, number: payload.issue?.number, groups: rooms.length });
         if (!rooms.length) return res.send({ success: true, message: `no groups linked to ${repo}`, sent: 0 });
 
@@ -62,17 +57,17 @@ export function createApp(config: Config, log: (msg: string, extra?: object) => 
     });
 
     // ---- Tool hub: chat events in, replies out ----
-    app.post("/", express.json(), (req, res) => {
+    app.post("/", express.json(), async (req, res) => {
         const event: MatrixEvent | undefined = req.body?.event;
-        botUserId = req.body?.botUserId ?? botUserId;
+        const botUserId: string | undefined = req.body?.botUserId;
         if (!event?.room_id) return res.status(400).send({ success: false, message: "no event" });
 
-        store.seen(event.room_id);
+        await store.seen(event.room_id);
         if (event.type !== "m.room.message" || event.sender === botUserId || !isCommand(event))
             return res.send({ success: true });
 
         log("command", { room: event.room_id, body: event.content.body });
-        const message = handleCommand(event, store, config);
+        const message = await handleCommand(event, store, config);
         res.send({ success: true, response: [{ message }] });
     });
 
@@ -88,7 +83,12 @@ export function createApp(config: Config, log: (msg: string, extra?: object) => 
     });
 
     app.use("/api/admin", express.json(), adminRoutes(config, store, log));
-    app.get("/", (_req, res) => res.sendFile(path.resolve(__dirname, "../../public/index.html")));
+    app.get("/", (_req, res) => res.type("html").send(DASHBOARD_HTML));
+
+    app.use((err: Error, _req: Request, res: Response, _next: NextFunction) => {
+        log("FAILED handling request", { error: err.message });
+        res.status(500).send({ success: false, message: "Something went wrong" });
+    });
 
     return app;
 }

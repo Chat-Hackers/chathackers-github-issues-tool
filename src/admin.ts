@@ -2,7 +2,7 @@ import crypto from "crypto";
 import express, { NextFunction, Request, Response } from "express";
 import { parseRepo } from "./github";
 import { sendToGroup } from "./hub";
-import { LinkStore } from "./store";
+import { Store } from "./store";
 import { Config } from "./types";
 
 function sameSecret(a: string, b: string) {
@@ -13,7 +13,7 @@ function sameSecret(a: string, b: string) {
 
 // Dashboard controls. Everything here needs DASHBOARD_PASSWORD as a bearer token,
 // because the tool's URL is public (ngrok) and these change where posts go.
-export function adminRoutes(config: Config, store: LinkStore, log: (msg: string, extra?: object) => void) {
+export function adminRoutes(config: Config, store: Store, log: (msg: string, extra?: object) => void) {
     const router = express.Router();
 
     // slow down password guessing: after 10 wrong tries, wait a minute
@@ -34,9 +34,9 @@ export function adminRoutes(config: Config, store: LinkStore, log: (msg: string,
         next();
     });
 
-    const groupOr404 = (req: Request, res: Response) => {
+    const groupOr404 = async (req: Request, res: Response) => {
         const roomId = String(req.body?.roomId ?? "");
-        if (store.hasGroup(roomId)) return roomId;
+        if (await store.hasGroup(roomId)) return roomId;
         res.status(404).send({ success: false, message: "Unknown group" });
     };
 
@@ -48,47 +48,47 @@ export function adminRoutes(config: Config, store: LinkStore, log: (msg: string,
             return r.success;
         });
 
-    router.get("/groups", (_req, res) => {
-        res.send({ success: true, groups: store.listGroups() });
+    router.get("/groups", async (_req, res) => {
+        res.send({ success: true, groups: await store.listGroups() });
     });
 
     router.post("/link", async (req, res) => {
-        const roomId = groupOr404(req, res); if (!roomId) return;
+        const roomId = await groupOr404(req, res); if (!roomId) return;
         const repo = parseRepo(String(req.body?.repo ?? ""));
         if (!repo) return res.status(400).send({ success: false, message: "Use owner/repo or a github.com link" });
 
-        const isNew = store.link(repo, roomId);
+        const isNew = await store.link(repo, roomId);
         log("dashboard: linked", { repo, room: roomId });
         const announced = isNew && await announce(roomId, `🐙 New issues from ${repo} will now be posted in this group.`);
-        res.send({ success: true, repo: repo.toLowerCase(), isNew, announced, groups: store.listGroups() });
+        res.send({ success: true, repo: repo.toLowerCase(), isNew, announced, groups: await store.listGroups() });
     });
 
     router.post("/unlink", async (req, res) => {
-        const roomId = groupOr404(req, res); if (!roomId) return;
+        const roomId = await groupOr404(req, res); if (!roomId) return;
         const repo = parseRepo(String(req.body?.repo ?? ""));
         if (!repo) return res.status(400).send({ success: false, message: "Use owner/repo" });
 
-        const removed = store.unlink(repo, roomId);
+        const removed = await store.unlink(repo, roomId);
         log("dashboard: unlinked", { repo, room: roomId });
         const announced = removed && await announce(roomId, `👋 Issues from ${repo} will no longer be posted here.`);
-        res.send({ success: true, removed, announced, groups: store.listGroups() });
+        res.send({ success: true, removed, announced, groups: await store.listGroups() });
     });
 
-    router.post("/rename", (req, res) => {
-        const roomId = groupOr404(req, res); if (!roomId) return;
-        store.rename(roomId, String(req.body?.name ?? ""));
-        res.send({ success: true, groups: store.listGroups() });
+    router.post("/rename", async (req, res) => {
+        const roomId = await groupOr404(req, res); if (!roomId) return;
+        await store.rename(roomId, String(req.body?.name ?? ""));
+        res.send({ success: true, groups: await store.listGroups() });
     });
 
-    router.post("/forget", (req, res) => {
-        const roomId = groupOr404(req, res); if (!roomId) return;
-        store.forget(roomId);
+    router.post("/forget", async (req, res) => {
+        const roomId = await groupOr404(req, res); if (!roomId) return;
+        await store.forget(roomId);
         log("dashboard: forgot group", { room: roomId });
-        res.send({ success: true, groups: store.listGroups() });
+        res.send({ success: true, groups: await store.listGroups() });
     });
 
     router.post("/test", async (req, res) => {
-        const roomId = groupOr404(req, res); if (!roomId) return;
+        const roomId = await groupOr404(req, res); if (!roomId) return;
         const result = await sendToGroup(config, roomId, "👋 Test message from the GitHub Issues dashboard.");
         res.status(result.success ? 200 : 502).send(result);
     });
