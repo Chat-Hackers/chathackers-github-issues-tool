@@ -18,18 +18,22 @@ export function createApp(config: Config, store: Store, log: Log = () => {}) {
         const event = req.header("x-github-event");
         const delivery = req.header("x-github-delivery");
 
-        if (!config.webhookSecret) {
-            log("webhook refused: GITHUB_WEBHOOK_SECRET not set");
-            return res.status(503).send({ success: false, message: "webhook secret not configured" });
-        }
-        if (!verifySignature(config.webhookSecret, raw, req.header("x-hub-signature-256"))) {
-            log("webhook refused: bad signature", { event, delivery });
-            return res.status(401).send({ success: false, message: "bad signature" });
-        }
-
+        // Read which repo it claims to be from, then check the signature with
+        // that repo's own secret. Nothing is trusted until the signature passes.
         let payload: any;
         try { payload = JSON.parse(raw.toString("utf8")); }
         catch { return res.status(400).send({ success: false, message: "body is not JSON (set content type to application/json)" }); }
+
+        const claimedRepo = String(payload?.repository?.full_name ?? "");
+        const secret = claimedRepo && await store.secretFor(claimedRepo);
+        if (!secret) {
+            log("webhook refused: repo has no secret (not linked yet)", { repo: claimedRepo, event, delivery });
+            return res.status(404).send({ success: false, message: `${claimedRepo || "this repo"} isn't linked to any group yet. Link it first, then use the webhook secret it was given.` });
+        }
+        if (!verifySignature(secret, raw, req.header("x-hub-signature-256"))) {
+            log("webhook refused: bad signature", { repo: claimedRepo, event, delivery });
+            return res.status(401).send({ success: false, message: "bad signature: check this repo's webhook secret" });
+        }
 
         if (event === "ping") {
             log("GitHub ping", { repo: payload.repository?.full_name });
@@ -77,7 +81,6 @@ export function createApp(config: Config, store: Store, log: Log = () => {}) {
             webhookUrl: `${config.toolUrl}/github`,
             issueActions: config.issueActions,
             hubConfigured: Boolean(config.hubUrl && config.toolSecret),
-            webhookSecretSet: Boolean(config.webhookSecret),
             dashboardPasswordSet: Boolean(config.dashboardPassword),
         });
     });

@@ -19,18 +19,18 @@ browser ──GET / + /api/admin/*──▶ tool  (dashboard)
 
 | Endpoint | Purpose |
 |---|---|
-| `POST /github` | GitHub `issues` webhook. Checks the HMAC (`X-Hub-Signature-256`) against `GITHUB_WEBHOOK_SECRET`, filters by `GITHUB_ISSUE_ACTIONS`, skips PRs and repeat deliveries, then posts to every linked group. |
+| `POST /github` | GitHub `issues` webhook. Reads `repository.full_name`, checks the HMAC (`X-Hub-Signature-256`) against **that repo's own secret** (404 if it has none), filters by `GITHUB_ISSUE_ACTIONS`, skips PRs and repeat deliveries, then posts to every linked group. |
 | `POST /` | Chat events from the hub (`{ event, botUserId }`). Records the group as seen and handles `!github link/unlink/list/help`. |
 | `GET /` | Dashboard ([web/index.html](web/index.html), built into `src/dashboard.generated.ts` by `scripts/embed-dashboard.mjs`). |
 | `GET /api/status` | Public status: which settings are present, never their values. |
-| `/api/admin/*` | Dashboard controls: `groups`, `link`, `unlink`, `rename`, `forget`, `test`. Need `Authorization: Bearer $DASHBOARD_PASSWORD`. |
+| `/api/admin/*` | Dashboard controls: `groups`, `link`, `unlink`, `rename`, `forget`, `test`, `secret`, `rotate-secret`. Need `Authorization: Bearer $DASHBOARD_PASSWORD`. |
 
 ## Files
 
 - [src/index.ts](src/index.ts): the entry point (Vercel runs its default export). Reads `.env`, writes `github-issues.json` (the hub registration) and starts the server
 - [src/routes.ts](src/routes.ts): Express routes for the webhook and hub events
 - [src/admin.ts](src/admin.ts): password-protected dashboard API
-- [src/store.ts](src/store.ts): links, known groups and handled deliveries: Postgres when `DATABASE_URL` is set, otherwise `data/links.json`
+- [src/store.ts](src/store.ts): links, known groups, per-repo webhook secrets and handled deliveries: Postgres when `DATABASE_URL` is set, otherwise `data/links.json`
 - [src/github.ts](src/github.ts): repo parsing, signature check, message format
 - [src/hub.ts](src/hub.ts): `sendToGroup` via the hub's `/api/send?roomId&toolId&secret`
 - [src/commands.ts](src/commands.ts): the `!github` chat commands
@@ -40,7 +40,7 @@ browser ──GET / + /api/admin/*──▶ tool  (dashboard)
 
 ```bash
 npm install
-cp .env.example .env   # tool_url, hub_url, github_tool_secret, GITHUB_WEBHOOK_SECRET, DASHBOARD_PASSWORD
+cp .env.example .env   # tool_url, hub_url, github_tool_secret, DASHBOARD_PASSWORD (+ DATABASE_URL for Postgres)
 npm run dev            # build + start on PORT (5077)
 npm test               # build + node --test
 ```
@@ -64,6 +64,9 @@ Vercel picks the wrong entry or refuses to build. Deploy with `vercel deploy --p
 - **`id` is `github-issues`** and is the hub's routing key. Change it if you fork this.
 - The hub only accepts `/api/send` while the tool is switched on in that room.
 - **Never commit** `.env`, `github-issues.json` (it holds the hub secret) or `data/`. All three are in `.gitignore`.
+- **Webhook secrets are per repo.** One is made when a repo is first linked (`store.link`) and kept
+  after unlinking, so relinking doesn't break an existing webhook. Never post a secret in a group;
+  the only way to read one is the password-protected dashboard API.
 - Matrix events don't carry the group name, so the dashboard lets you name groups.
 - No message text is stored. Only room ids, the time each group was last seen, and links.
 - Keep it dependency-light (express and dotenv only). If you change behaviour, add a test in

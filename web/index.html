@@ -35,6 +35,10 @@
     #toast { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); background: var(--text); color: var(--bg); padding: .5rem 1rem; border-radius: 8px; font-size: .9rem; opacity: 0; transition: opacity .2s; pointer-events: none; }
     #toast.show { opacity: 1; }
     ol { padding-left: 1.2rem; } ol li { margin-bottom: .3rem; }
+    .secret { background: var(--chip); border-radius: 8px; padding: .6rem .75rem; margin: -.25rem 0 .75rem; font-size: .9rem; }
+    .secret code { background: var(--card); display: inline-block; margin: .3rem 0; user-select: all; }
+    .secret .row { display: flex; gap: .4rem; flex-wrap: wrap; margin-top: .25rem; }
+    .secret p { margin: 0; color: var(--muted); font-size: .8rem; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -64,8 +68,8 @@
   <ol>
     <li>Link the repo to a group above.</li>
     <li>On GitHub: repo <b>Settings → Webhooks → Add webhook</b>.</li>
-    <li>Payload URL <code id="hook">…</code>, content type <code>application/json</code>, the webhook secret,
-      and <b>Let me select individual events → Issues</b>.</li>
+    <li>Payload URL <code id="hook">…</code>, content type <code>application/json</code>,
+      the repo's own secret (press 🔑 next to the repo above), and <b>Let me select individual events → Issues</b>.</li>
   </ol>
 
   <div id="toast"></div>
@@ -110,8 +114,9 @@
           </div>
           <div class="meta">${esc(ago(g.lastSeen))} · <code>${esc(g.roomId)}</code></div>
           <div class="chips">${g.repos.length
-            ? g.repos.map(r => `<span class="chip">${esc(r)}<button data-act="unlink" data-repo="${esc(r)}" aria-label="Unlink ${esc(r)}">×</button></span>`).join("")
+            ? g.repos.map(r => `<span class="chip">${esc(r)}<button data-act="secret" data-repo="${esc(r)}" title="Webhook secret" aria-label="Webhook secret for ${esc(r)}">🔑</button><button data-act="unlink" data-repo="${esc(r)}" aria-label="Unlink ${esc(r)}">×</button></span>`).join("")
             : `<span class="none">No repos linked</span>`}</div>
+          <div class="secret" hidden></div>
           <form class="add" data-act="link">
             <input type="text" placeholder="owner/repo or github.com link" aria-label="Repo to link" required>
             <button class="btn">Link repo</button>
@@ -151,6 +156,16 @@
       const card = btn.closest(".card"), roomId = card.dataset.room;
       if (btn.dataset.act === "unlink") {
         render((await api("unlink", { roomId, repo: btn.dataset.repo })).groups); toast("Unlinked " + btn.dataset.repo);
+      } else if (btn.dataset.act === "secret") {
+        showSecret(card.querySelector(".secret"), (await api("secret", { repo: btn.dataset.repo })));
+      } else if (btn.dataset.act === "copy") {
+        await navigator.clipboard.writeText(btn.dataset.secret); toast("Secret copied");
+      } else if (btn.dataset.act === "rotate") {
+        if (!confirm("Make a new secret for " + btn.dataset.repo + "? The old one stops working straight away, so the repo's GitHub webhook must be updated with the new one.")) return;
+        showSecret(card.querySelector(".secret"), (await api("rotate-secret", { repo: btn.dataset.repo })));
+        toast("New secret made. Update the GitHub webhook");
+      } else if (btn.dataset.act === "hide") {
+        card.querySelector(".secret").hidden = true;
       } else if (btn.dataset.act === "test") {
         btn.disabled = true; try { await api("test", { roomId }); toast("Test message sent"); } finally { btn.disabled = false; }
       } else if (btn.dataset.act === "forget") {
@@ -158,6 +173,17 @@
         render((await api("forget", { roomId })).groups); toast("Group removed");
       }
     });
+
+    function showSecret(box, { repo, secret }) {
+      box.innerHTML = `<b>Webhook secret for ${esc(repo)}</b><br><code>${esc(secret)}</code>
+        <p>Give this only to whoever adds the webhook on GitHub. It works for this repo only.</p>
+        <div class="row">
+          <button class="ghost" data-act="copy" data-secret="${esc(secret)}">Copy</button>
+          <button class="ghost" data-act="rotate" data-repo="${esc(repo)}">New secret</button>
+          <button class="ghost" data-act="hide">Hide</button>
+        </div>`;
+      box.hidden = false;
+    }
 
     $("groups").addEventListener("change", async e => {
       if (!e.target.classList.contains("name")) return;
@@ -169,7 +195,6 @@
       const flag = (ok, yes, no) => `<span class="${ok ? "ok" : "off"}">${ok ? yes : no}</span>`;
       $("status").innerHTML =
         flag(s.hubConfigured, "Connected to the tool hub", "Hub not set up") +
-        flag(s.webhookSecretSet, "Webhook secret set", "Webhook secret missing") +
         flag(s.dashboardPasswordSet, "Controls on", "Controls off (no DASHBOARD_PASSWORD)") +
         `<span>Posting: ${esc(s.issueActions.join(", "))} issues</span>`;
       $("hook").textContent = s.webhookUrl;

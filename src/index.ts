@@ -18,7 +18,6 @@ const config: Config = {
     toolUrl: (env.tool_url || defaultUrl).replace(/\/+$/, ""),
     hubUrl: env.hub_url?.replace(/\/+$/, "") || undefined,
     toolSecret: env.github_tool_secret || undefined,
-    webhookSecret: env.GITHUB_WEBHOOK_SECRET || undefined,
     dashboardPassword: env.DASHBOARD_PASSWORD || undefined,
     issueActions: (env.GITHUB_ISSUE_ACTIONS || "opened").split(",").map(s => s.trim()).filter(Boolean),
     bodyPreview: Number(env.GITHUB_BODY_PREVIEW ?? 200),
@@ -60,7 +59,6 @@ if (!onVercel) {
             storage: env.DATABASE_URL ? "Postgres (DATABASE_URL)" : config.dataFile,
             hub_url: config.hubUrl || "NOT SET",
             github_tool_secret: config.toolSecret ? "set" : "NOT SET (can't post to groups)",
-            GITHUB_WEBHOOK_SECRET: config.webhookSecret ? "set" : "NOT SET (webhooks refused)",
             DASHBOARD_PASSWORD: config.dashboardPassword ? "set" : "NOT SET (dashboard controls off)",
             issue_actions: config.issueActions,
         });

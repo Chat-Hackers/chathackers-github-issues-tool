@@ -21,8 +21,8 @@ group chat ──"!github link owner/repo"──▶ Tool Hub ──▶ this tool
 ```
 
 - **GitHub → tool:** the repo has a webhook pointing at `<tool_url>/github`. The tool checks
-  GitHub's signature (`X-Hub-Signature-256`) against `GITHUB_WEBHOOK_SECRET`, so nobody else can
-  make it post.
+  GitHub's signature (`X-Hub-Signature-256`) against **that repo's own secret**, so nobody else can
+  make it post, and a secret given to one repo's owner can't be used to post as another repo.
 - **Tool → group:** it posts through the Tool Hub's `/api/send` with the tool's `secret`, the same
   way the Catch-Up Summariser does. The hub only delivers while the tool is switched on in that group.
 - **Which group?** A group links a repo by sending `!github link owner/repo`. Links are kept in
@@ -34,6 +34,9 @@ Open the tool's URL in a browser and sign in with `DASHBOARD_PASSWORD`. For ever
 is switched on in, you can:
 
 - **link and unlink repos** (the group gets a short message saying what changed),
+- **see, copy or replace each repo's webhook secret** (🔑). Each repo gets its own secret the first
+  time it's linked. Secrets are only shown here, never in a group. Replacing one stops the old one at
+  once, so the repo's GitHub webhook must then be updated,
 - **name the group**, since Matrix only gives the tool an id like `!abc:matrix.campaignlab.uk`,
 - **send a test message**, handy for working out which group is which.
 
@@ -79,7 +82,7 @@ npm run dev             # builds, starts on port 5077, writes github-issues.json
 4. **Add the webhook on GitHub**: repo **Settings → Webhooks → Add webhook**
    - Payload URL: `<tool_url>/github`
    - Content type: `application/json`
-   - Secret: the same value as `GITHUB_WEBHOOK_SECRET`
+   - Secret: the repo's own secret. Press 🔑 next to the repo in the dashboard to see or copy it.
    - Events: *Let me select individual events* → **Issues** only
 
    GitHub sends a ping straight away; a green tick in *Recent Deliveries* means it reached the tool.
@@ -95,7 +98,6 @@ webhook's Payload URL.
 | `tool_url` | public URL of this tool (ngrok / cloudflare) |
 | `hub_url` | base URL of the Tool Hub |
 | `github_tool_secret` | the `secret` in the registration JSON |
-| `GITHUB_WEBHOOK_SECRET` | the secret you also give GitHub |
 | `DASHBOARD_PASSWORD` | password for the dashboard controls; empty turns them off |
 | `GITHUB_ISSUE_ACTIONS` | which actions to post, default `opened` (e.g. `opened,reopened,closed`) |
 | `GITHUB_BODY_PREVIEW` | characters of the issue text to include, default `200`, `0` for none |

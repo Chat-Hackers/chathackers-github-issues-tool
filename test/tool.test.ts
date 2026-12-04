@@ -11,11 +11,11 @@ import { parseRepo } from "../src/github";
 import { FileStore, PostgresStore } from "../src/store";
 import { Config } from "../src/types";
 
-const WEBHOOK_SECRET = "test-webhook-secret";
 const ROOM = "!room:matrix.example";
 const sentToHub: { query: URLSearchParams; body: any }[] = [];
 
 let hub: http.Server, tool: http.Server, toolUrl = "";
+let repoSecret = ""; // CampaignLab/Chat-Tool's own secret, read from the dashboard once linked
 
 function listen(server: http.Server) {
     return new Promise<number>(resolve => server.listen(0, () => resolve((server.address() as any).port)));
@@ -39,7 +39,6 @@ before(async () => {
         toolUrl: "https://tool.example",
         hubUrl: `http://localhost:${hubPort}`,
         toolSecret: "tool-secret",
-        webhookSecret: WEBHOOK_SECRET,
         dashboardPassword: "dash-pw",
         issueActions: ["opened"],
         bodyPreview: 40,
@@ -64,7 +63,7 @@ function chat(body: string) {
     }).then(r => r.json() as any);
 }
 
-function webhook(payload: object, { event = "issues", secret = WEBHOOK_SECRET, delivery = crypto.randomUUID() as string } = {}) {
+function webhook(payload: object, { event = "issues", secret = repoSecret, delivery = crypto.randomUUID() as string } = {}) {
     const body = JSON.stringify(payload);
     const sig = "sha256=" + crypto.createHmac("sha256", secret).update(body).digest("hex");
     return fetch(`${toolUrl}/github`, {
@@ -97,11 +96,23 @@ test("ignores ordinary chat messages", async () => {
     assert.equal(res.response, undefined);
 });
 
-test("!github link then list", async () => {
+test("webhook for a repo that was never linked is refused", async () => {
+    const neverLinked = { ...issuePayload(), repository: { full_name: `nobody/never-linked-${crypto.randomUUID()}` } };
+    const res = await webhook(neverLinked, { secret: "anything" });
+    assert.equal(res.status, 404);
+    assert.equal(sentToHub.length, 0);
+});
+
+test("!github link then list, and the repo gets its own secret", async () => {
     const linked = await chat("!github link https://github.com/campaignlab/chat-tool");
     assert.match(linked.response[0].message, /Linked campaignlab\/chat-tool/);
+    assert.doesNotMatch(linked.response[0].message, /[0-9a-f]{40}/, "secret must never be posted in the group");
     const list = await chat("!github list");
     assert.match(list.response[0].message, /campaignlab\/chat-tool/);
+
+    const res = await (await admin("secret", { repo: "CampaignLab/Chat-Tool" })).json() as any;
+    assert.match(res.secret, /^[0-9a-f]{40}$/);
+    repoSecret = res.secret;
 });
 
 test("rejects a webhook with a bad signature", async () => {
@@ -129,11 +140,31 @@ test("new issue is posted to the linked group via the hub (case-insensitive repo
 
 test("same delivery twice is posted once; other actions and events ignored", async () => {
     const before = sentToHub.length;
-    await webhook(issuePayload(), { delivery: "dup" });
-    await webhook(issuePayload(), { delivery: "dup" });
+    const dup = `dup-${crypto.randomUUID()}`; // fresh each run: Postgres remembers deliveries for 7 days
+    await webhook(issuePayload(), { delivery: dup });
+    await webhook(issuePayload(), { delivery: dup });
     await webhook(issuePayload("closed"));
     await webhook({ zen: "hi", repository: { full_name: "CampaignLab/Chat-Tool" } }, { event: "ping" });
     assert.equal(sentToHub.length, before + 1);
+});
+
+test("one repo's secret can't be used to post as another repo", async () => {
+    await chat("!github link other-org/other-repo");
+    const other = await (await admin("secret", { repo: "other-org/other-repo" })).json() as any;
+    assert.notEqual(other.secret, repoSecret);
+    const res = await webhook(issuePayload(), { secret: other.secret });
+    assert.equal(res.status, 401);
+    await chat("!github unlink other-org/other-repo");
+});
+
+test("a new secret stops the old one working", async () => {
+    const rotated = await (await admin("rotate-secret", { repo: "campaignlab/chat-tool" })).json() as any;
+    assert.notEqual(rotated.secret, repoSecret);
+    assert.equal((await webhook(issuePayload(), { secret: repoSecret })).status, 401);
+    repoSecret = rotated.secret;
+    assert.equal((await webhook(issuePayload("closed"))).status, 200);
+    assert.equal((await admin("secret", { repo: "never/linked" })).status, 404);
+    assert.equal((await admin("secret", { repo: "campaignlab/chat-tool" }, "wrong")).status, 401);
 });
 
 test("!github unlink stops posts", async () => {

@@ -1,4 +1,5 @@
 import { neon } from "@neondatabase/serverless";
+import crypto from "crypto";
 import * as fs from "fs";
 import path from "path";
 
@@ -7,6 +8,8 @@ export type GroupWithRepos = Group & { repos: string[] };
 
 // links: repo ("owner/name", lower case) -> group room ids that want its issues.
 // groups: every group the tool has heard from, so the dashboard can list them.
+// secrets: each repo's own webhook secret, made when it's first linked, so a
+//   secret given to one repo's owner can't be used to post as another repo.
 // deliveries: GitHub delivery ids already handled, since GitHub retries.
 export interface Store {
     seen(roomId: string): Promise<void>;
@@ -18,12 +21,17 @@ export interface Store {
     roomsFor(repo: string): Promise<string[]>;
     reposFor(roomId: string): Promise<string[]>;
     listGroups(): Promise<GroupWithRepos[]>;
+    /** the repo's webhook secret, if it has one */
+    secretFor(repo: string): Promise<string | undefined>;
+    /** replace the repo's webhook secret (GitHub must then be given the new one) */
+    rotateSecret(repo: string): Promise<string>;
     /** true the first time an id is seen, false for a repeat */
     claimDelivery(id: string): Promise<boolean>;
 }
 
 const HOUR = 60 * 60 * 1000;
 const cleanName = (name: string) => name.trim().slice(0, 80) || undefined;
+const newSecret = () => crypto.randomBytes(20).toString("hex");
 
 export function createStore(options: { databaseUrl?: string; dataFile: string }): Store {
     return options.databaseUrl ? new PostgresStore(options.databaseUrl) : new FileStore(options.dataFile);
@@ -41,6 +49,7 @@ export class PostgresStore implements Store {
             this.sql`create table if not exists gh_groups (room_id text primary key, name text, last_seen bigint not null default 0)`,
             this.sql`create table if not exists gh_links (repo text not null, room_id text not null references gh_groups(room_id) on delete cascade, primary key (repo, room_id))`,
             this.sql`create table if not exists gh_deliveries (id text primary key, at timestamptz not null default now())`,
+            this.sql`create table if not exists gh_repo_secrets (repo text primary key, secret text not null, created_at timestamptz not null default now())`,
         ]);
     }
 
@@ -72,6 +81,7 @@ export class PostgresStore implements Store {
         const [, inserted] = await this.sql.transaction([
             this.sql`insert into gh_groups (room_id, last_seen) values (${roomId}, ${Date.now()}) on conflict do nothing`,
             this.sql`insert into gh_links (repo, room_id) values (${repo.toLowerCase()}, ${roomId}) on conflict do nothing returning repo`,
+            this.sql`insert into gh_repo_secrets (repo, secret) values (${repo.toLowerCase()}, ${newSecret()}) on conflict do nothing`,
         ]);
         return inserted.length > 0;
     }
@@ -101,6 +111,20 @@ export class PostgresStore implements Store {
         return rows.map(r => ({ roomId: r.room_id, name: r.name ?? undefined, lastSeen: Number(r.last_seen), repos: r.repos }));
     }
 
+    async secretFor(repo: string) {
+        await this.ready;
+        const [row] = await this.sql`select secret from gh_repo_secrets where repo = ${repo.toLowerCase()}`;
+        return row?.secret as string | undefined;
+    }
+
+    async rotateSecret(repo: string) {
+        await this.ready;
+        const secret = newSecret();
+        await this.sql`insert into gh_repo_secrets (repo, secret) values (${repo.toLowerCase()}, ${secret})
+            on conflict (repo) do update set secret = excluded.secret, created_at = now()`;
+        return secret;
+    }
+
     async claimDelivery(id: string) {
         await this.ready;
         const [inserted] = await this.sql.transaction([
@@ -113,12 +137,13 @@ export class PostgresStore implements Store {
 
 // ---------- JSON file, used locally and in tests ----------
 
-type Saved = { links: Record<string, string[]>; groups: Record<string, Omit<Group, "roomId">> };
+type Saved = { links: Record<string, string[]>; groups: Record<string, Omit<Group, "roomId">>; secrets?: Record<string, string> };
 
 export class FileStore implements Store {
     private links = new Map<string, Set<string>>();
     private groups = new Map<string, Group>();
     private deliveries = new Set<string>();
+    private secrets = new Map<string, string>();
 
     constructor(private file: string) {
         if (!fs.existsSync(file)) return;
@@ -127,6 +152,7 @@ export class FileStore implements Store {
         const data: Saved = saved.links ? saved : { links: saved, groups: {} };
         for (const [repo, rooms] of Object.entries(data.links)) this.links.set(repo, new Set(rooms));
         for (const [roomId, g] of Object.entries(data.groups)) this.groups.set(roomId, { roomId, ...g });
+        for (const [repo, secret] of Object.entries(data.secrets ?? {})) this.secrets.set(repo, secret);
         for (const rooms of this.links.values())
             for (const roomId of rooms) if (!this.groups.has(roomId)) this.groups.set(roomId, { roomId, lastSeen: 0 });
     }
@@ -163,6 +189,7 @@ export class FileStore implements Store {
         rooms.add(roomId);
         this.links.set(key, rooms);
         if (!this.groups.has(roomId)) this.groups.set(roomId, { roomId, lastSeen: Date.now() });
+        if (!this.secrets.has(key)) this.secrets.set(key, newSecret());
         this.save();
         return isNew;
     }
@@ -188,6 +215,17 @@ export class FileStore implements Store {
             .then(groups => groups.sort((a, b) => b.lastSeen - a.lastSeen));
     }
 
+    async secretFor(repo: string) {
+        return this.secrets.get(repo.toLowerCase());
+    }
+
+    async rotateSecret(repo: string) {
+        const secret = newSecret();
+        this.secrets.set(repo.toLowerCase(), secret);
+        this.save();
+        return secret;
+    }
+
     async claimDelivery(id: string) {
         if (this.deliveries.has(id)) return false;
         this.deliveries.add(id);
@@ -200,6 +238,7 @@ export class FileStore implements Store {
         const out: Saved = {
             links: Object.fromEntries([...this.links].map(([repo, rooms]) => [repo, [...rooms]])),
             groups: Object.fromEntries([...this.groups].map(([roomId, { name, lastSeen }]) => [roomId, { name, lastSeen }])),
+            secrets: Object.fromEntries(this.secrets),
         };
         fs.writeFileSync(this.file, JSON.stringify(out, null, 2));
     }

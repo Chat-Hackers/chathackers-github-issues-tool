@@ -87,6 +87,22 @@ export function adminRoutes(config: Config, store: Store, log: (msg: string, ext
         res.send({ success: true, groups: await store.listGroups() });
     });
 
+    // Secrets are only ever shown here, never posted in a group.
+    router.post("/secret", async (req, res) => {
+        const repo = parseRepo(String(req.body?.repo ?? ""));
+        const secret = repo && await store.secretFor(repo);
+        if (!secret) return res.status(404).send({ success: false, message: "That repo has no secret yet. Link it to a group first." });
+        res.send({ success: true, repo: repo!.toLowerCase(), secret });
+    });
+
+    router.post("/rotate-secret", async (req, res) => {
+        const repo = parseRepo(String(req.body?.repo ?? ""));
+        if (!repo || !await store.secretFor(repo)) return res.status(404).send({ success: false, message: "That repo has no secret yet. Link it to a group first." });
+        const secret = await store.rotateSecret(repo);
+        log("dashboard: replaced webhook secret", { repo });
+        res.send({ success: true, repo: repo.toLowerCase(), secret });
+    });
+
     router.post("/test", async (req, res) => {
         const roomId = await groupOr404(req, res); if (!roomId) return;
         const result = await sendToGroup(config, roomId, "👋 Test message from the GitHub Issues dashboard.");

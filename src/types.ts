@@ -16,7 +16,6 @@ export type Config = {
     toolUrl: string;
     hubUrl?: string;
     toolSecret?: string;
-    webhookSecret?: string;
     dashboardPassword?: string;
     issueActions: string[];
     bodyPreview: number;

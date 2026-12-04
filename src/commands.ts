@@ -21,7 +21,7 @@ function help(config: Config) {
         "The repo also needs a webhook (Settings → Webhooks → Add webhook):",
         `Payload URL: ${config.toolUrl}/github`,
         "Content type: application/json",
-        "Secret: ask whoever runs this tool",
+        "Secret: this repo's own secret, from whoever runs this tool",
         "Events: Issues only",
     ].join("\n");
 }
@@ -36,7 +36,7 @@ export async function handleCommand(event: MatrixEvent, store: Store, config: Co
             const repo = parseRepo(arg);
             if (!repo) return "Which repo? Send e.g. !github link CampaignLab/my-repo";
             return await store.link(repo, room)
-                ? `👍 Linked ${repo}. New issues will be posted here once the repo's webhook points to ${config.toolUrl}/github (send !github help for the steps).`
+                ? `👍 Linked ${repo}. New issues will be posted here once the repo has a webhook pointing to ${config.toolUrl}/github with its own secret. Ask whoever runs this tool for the secret (send !github help for the steps).`
                 : `${repo} is already linked to this group.`;
         }
         case "unlink":
