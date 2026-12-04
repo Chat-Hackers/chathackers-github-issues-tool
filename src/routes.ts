@@ -2,7 +2,7 @@ import express, { NextFunction, Request, Response } from "express";
 import { adminRoutes } from "./admin";
 import { handleCommand, isCommand } from "./commands";
 import { DASHBOARD_HTML } from "./dashboard.generated";
-import { formatIssueMessage, verifySignature } from "./github";
+import { formatCommentMessage, formatIssueMessage, verifySignature } from "./github";
 import { sendToGroup } from "./hub";
 import { Store } from "./store";
 import { Config, MatrixEvent } from "./types";
@@ -39,10 +39,21 @@ export function createApp(config: Config, store: Store, log: Log = () => {}) {
             log("GitHub ping", { repo: payload.repository?.full_name });
             return res.send({ success: true, message: "pong" });
         }
-        if (event !== "issues") return res.send({ success: true, message: `ignored ${event} event` });
-        if (!config.issueActions.includes(payload.action))
-            return res.send({ success: true, message: `ignored issue action ${payload.action}` });
-        if (payload.issue?.pull_request) return res.send({ success: true, message: "ignored pull request" });
+        let message: string;
+        if (event === "issue_comment") {
+            // Only new comments on issues that start with the prefix: a repo opts in by
+            // writing them (e.g. a scheduled reminder), and ordinary discussion stays out of the group.
+            const body = String(payload.comment?.body ?? "").trim();
+            if (!config.commentPrefix || payload.action !== "created" || !body.startsWith(config.commentPrefix))
+                return res.send({ success: true, message: "ignored comment" });
+            if (payload.issue?.pull_request) return res.send({ success: true, message: "ignored pull request" });
+            message = formatCommentMessage(payload, config.commentPrefix, config.commentPreview);
+        } else if (event === "issues") {
+            if (!config.issueActions.includes(payload.action))
+                return res.send({ success: true, message: `ignored issue action ${payload.action}` });
+            if (payload.issue?.pull_request) return res.send({ success: true, message: "ignored pull request" });
+            message = formatIssueMessage(payload, config.bodyPreview);
+        } else return res.send({ success: true, message: `ignored ${event} event` });
 
         // GitHub retries deliveries it thinks failed; don't post the same one twice.
         if (delivery && !await store.claimDelivery(delivery))
@@ -50,10 +61,9 @@ export function createApp(config: Config, store: Store, log: Log = () => {}) {
 
         const repo = payload.repository?.full_name ?? "";
         const rooms = await store.roomsFor(repo);
-        log("issue event", { repo, action: payload.action, number: payload.issue?.number, groups: rooms.length });
+        log(`${event} event`, { repo, action: payload.action, number: payload.issue?.number, groups: rooms.length });
         if (!rooms.length) return res.send({ success: true, message: `no groups linked to ${repo}`, sent: 0 });
 
-        const message = formatIssueMessage(payload, config.bodyPreview);
         const results = await Promise.all(rooms.map(room => sendToGroup(config, room, message)));
         results.forEach((r, i) => { if (!r.success) log("  posting FAILED", { room: rooms[i], error: r.message }); });
         const sent = results.filter(r => r.success).length;
@@ -80,6 +90,7 @@ export function createApp(config: Config, store: Store, log: Log = () => {}) {
         res.send({
             webhookUrl: `${config.toolUrl}/github`,
             issueActions: config.issueActions,
+            commentPrefix: config.commentPrefix || null,
             hubConfigured: Boolean(config.hubUrl && config.toolSecret),
             dashboardPasswordSet: Boolean(config.dashboardPassword),
         });

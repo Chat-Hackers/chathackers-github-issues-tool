@@ -51,3 +51,14 @@ export function formatIssueMessage(payload: any, bodyPreview: number) {
     lines.push("", issue.html_url);
     return lines.join("\n");
 }
+
+// A new comment that starts with the configured prefix (see GITHUB_COMMENT_PREFIX).
+export function formatCommentMessage(payload: any, prefix: string, preview: number) {
+    const { issue, comment, repository } = payload;
+    const lines = [`${prefix} Comment on #${issue.number} ${issue.title} in ${repository.full_name}`];
+    if (comment.user?.login) lines.push(`by ${comment.user.login}`);
+    const body = String(comment.body ?? "").trim().slice(prefix.length).replace(/\s+/g, " ").trim();
+    if (preview > 0 && body) lines.push("", body.length > preview ? body.slice(0, preview).trimEnd() + "…" : body);
+    lines.push("", comment.html_url);
+    return lines.join("\n");
+}

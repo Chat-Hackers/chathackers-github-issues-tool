@@ -42,6 +42,8 @@ before(async () => {
         dashboardPassword: "dash-pw",
         issueActions: ["opened"],
         bodyPreview: 40,
+        commentPrefix: "📣",
+        commentPreview: 60,
         dataFile: path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gh-tool-")), "links.json"),
     };
     // TEST_DATABASE_URL runs the same tests against Postgres (needs an empty database)
@@ -146,6 +148,39 @@ test("same delivery twice is posted once; other actions and events ignored", asy
     await webhook(issuePayload("closed"));
     await webhook({ zen: "hi", repository: { full_name: "CampaignLab/Chat-Tool" } }, { event: "ping" });
     assert.equal(sentToHub.length, before + 1);
+});
+
+const commentPayload = (body: string, { action = "created", pr = false } = {}) => ({
+    action,
+    repository: { full_name: "CampaignLab/Chat-Tool" },
+    sender: { login: "reminder-bot" },
+    issue: {
+        number: 42, title: "Bot double-posts", html_url: "https://github.com/CampaignLab/Chat-Tool/issues/42",
+        user: { login: "octocat" }, labels: [], ...(pr ? { pull_request: { url: "x" } } : {}),
+    },
+    comment: { body, user: { login: "reminder-bot" }, html_url: "https://github.com/CampaignLab/Chat-Tool/issues/42#issuecomment-7" },
+});
+
+test("a new comment starting with the prefix is posted; other comments are not", async () => {
+    const before = sentToHub.length;
+    const res = await webhook(commentPayload("📣 Reminder: it's been a week. Has the onboarding call happened yet? Label this call-done when it has."), { event: "issue_comment" });
+    assert.equal(res.status, 200);
+    assert.equal((await res.json() as any).sent, 1);
+    assert.equal(sentToHub.length, before + 1);
+    const message = sentToHub.at(-1)!.body.message;
+    console.log("\n--- comment posted to the group ---\n" + message + "\n---");
+    assert.match(message, /^📣 Comment on #42 Bot double-posts in CampaignLab\/Chat-Tool/);
+    assert.match(message, /by reminder-bot/);
+    assert.match(message, /Reminder: it's been a week/);
+    assert.doesNotMatch(message, /📣 📣|\n📣 Reminder/, "the prefix is not repeated in the body");
+    assert.match(message, /…/, "long comments are cut to commentPreview");
+    assert.match(message, /issuecomment-7$/);
+
+    await webhook(commentPayload("Thanks, I'll call them tomorrow"), { event: "issue_comment" });
+    await webhook(commentPayload("📣 edited"), { event: "issue_comment", });
+    await webhook(commentPayload("📣 edited", { action: "edited" }), { event: "issue_comment" });
+    await webhook(commentPayload("📣 on a pull request", { pr: true }), { event: "issue_comment" });
+    assert.equal(sentToHub.length, before + 2, "only the two created, prefixed, non-PR comments are posted");
 });
 
 test("one repo's secret can't be used to post as another repo", async () => {

@@ -19,5 +19,8 @@ export type Config = {
     dashboardPassword?: string;
     issueActions: string[];
     bodyPreview: number;
+    /** Comments starting with this are posted (new comments on issues only). Empty: comments are never posted. */
+    commentPrefix: string;
+    commentPreview: number;
     dataFile: string;
 };
