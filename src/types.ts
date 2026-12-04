@@ -22,5 +22,7 @@ export type Config = {
     /** Comments starting with this are posted (new comments on issues only). Empty: comments are never posted. */
     commentPrefix: string;
     commentPreview: number;
+    /** Show the second line (what happened, repo, author, labels). GITHUB_SHOW_DETAILS=false hides it. */
+    showDetails?: boolean;
     dataFile: string;
 };
