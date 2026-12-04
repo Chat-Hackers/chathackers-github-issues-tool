@@ -5,7 +5,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
-import { createApp } from "../src/app";
+import { createApp } from "../src/routes";
 import { DASHBOARD_HTML } from "../src/dashboard.generated";
 import { parseRepo } from "../src/github";
 import { FileStore, PostgresStore } from "../src/store";

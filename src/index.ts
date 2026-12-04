@@ -1,7 +1,8 @@
 import "dotenv/config";
 import crypto from "crypto";
+import express from "express";
 import * as fs from "fs";
-import { createApp } from "./app";
+import { createApp } from "./routes";
 import { createStore } from "./store";
 import { Config } from "./types";
 
@@ -29,9 +30,10 @@ function log(msg: string, extra?: object) {
 }
 
 const store = createStore({ databaseUrl: env.DATABASE_URL, dataFile: config.dataFile });
-const app = createApp(config, store, log);
-
-// Vercel runs the exported app; locally we listen on a port.
+// Vercel runs the default export (and wants the entry file to use express
+// directly); locally we listen on a port.
+const app = express();
+app.use(createApp(config, store, log));
 export default app;
 
 if (!onVercel) {

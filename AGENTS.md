@@ -21,16 +21,16 @@ browser ──GET / + /api/admin/*──▶ tool  (dashboard)
 |---|---|
 | `POST /github` | GitHub `issues` webhook. Checks the HMAC (`X-Hub-Signature-256`) against `GITHUB_WEBHOOK_SECRET`, filters by `GITHUB_ISSUE_ACTIONS`, skips PRs and repeat deliveries, then posts to every linked group. |
 | `POST /` | Chat events from the hub (`{ event, botUserId }`). Records the group as seen and handles `!github link/unlink/list/help`. |
-| `GET /` | Dashboard ([public/index.html](public/index.html), plain HTML, no build step). |
+| `GET /` | Dashboard ([web/index.html](web/index.html), built into `src/dashboard.generated.ts` by `scripts/embed-dashboard.mjs`). |
 | `GET /api/status` | Public status: which settings are present, never their values. |
 | `/api/admin/*` | Dashboard controls: `groups`, `link`, `unlink`, `rename`, `forget`, `test`. Need `Authorization: Bearer $DASHBOARD_PASSWORD`. |
 
 ## Files
 
-- [src/index.ts](src/index.ts): reads `.env`, writes `github-issues.json` (the hub registration) and starts the server
-- [src/app.ts](src/app.ts): Express routes for the webhook and hub events
+- [src/index.ts](src/index.ts): the entry point (Vercel runs its default export). Reads `.env`, writes `github-issues.json` (the hub registration) and starts the server
+- [src/routes.ts](src/routes.ts): Express routes for the webhook and hub events
 - [src/admin.ts](src/admin.ts): password-protected dashboard API
-- [src/store.ts](src/store.ts): repo → groups links and known groups, saved to `data/links.json`
+- [src/store.ts](src/store.ts): links, known groups and handled deliveries: Postgres when `DATABASE_URL` is set, otherwise `data/links.json`
 - [src/github.ts](src/github.ts): repo parsing, signature check, message format
 - [src/hub.ts](src/hub.ts): `sendToGroup` via the hub's `/api/send?roomId&toolId&secret`
 - [src/commands.ts](src/commands.ts): the `!github` chat commands
@@ -47,6 +47,14 @@ npm test               # build + node --test
 
 Expose the tool with `ngrok http 5077`, set `tool_url` and restart. Then send the generated
 `github-issues.json` to whoever runs the hub. Setup steps for users are in [README.md](README.md).
+
+## Hosting
+
+Vercel project `chathackers-github-issues-tool` (Campaign Lab team, region lhr1) at
+https://chathackers-github-issues-tool.vercel.app, Postgres on Neon (project
+`chathackers-github-issues-tool`, London). Vercel runs the default export of `src/index.ts`: keep
+it the only `app`/`index`/`server` file in `src/`, and keep it importing `express` itself, or
+Vercel picks the wrong entry or refuses to build. Deploy with `vercel deploy --prod --scope campaign-lab`.
 
 ## Things to keep in mind
 

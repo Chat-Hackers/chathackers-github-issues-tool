@@ -51,7 +51,18 @@ You can also do the linking from the chat:
 | `!github list` | repos linked to this group |
 | `!github help` | setup steps, including the webhook URL |
 
-## Running it
+## Hosting
+
+It runs on **Vercel** (project `chathackers-github-issues-tool` in the Campaign Lab team) at
+https://chathackers-github-issues-tool.vercel.app, with its data in a **Neon** Postgres database.
+Settings live in the Vercel project's environment variables (the same names as `.env`, plus
+`DATABASE_URL`). `tool_url` isn't needed there because Vercel supplies the address.
+
+Deploy from a checkout with `vercel deploy --prod --scope campaign-lab`. To make every push to
+`main` deploy by itself, give Vercel's GitHub app access to the Chat-Hackers org and connect the repo
+in the project's Git settings.
+
+## Running it locally
 
 ```bash
 npm install
