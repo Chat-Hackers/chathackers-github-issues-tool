@@ -23,6 +23,7 @@ const config: Config = {
     bodyPreview: Number(env.GITHUB_BODY_PREVIEW ?? 200),
     commentPrefix: (env.GITHUB_COMMENT_PREFIX || "").trim(),
     commentPreview: Number(env.GITHUB_COMMENT_PREVIEW ?? 500),
+    showDetails: env.GITHUB_SHOW_DETAILS !== "false",
     dataFile: env.DATA_FILE || "./data/links.json",
 };
 

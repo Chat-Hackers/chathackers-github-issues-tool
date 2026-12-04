@@ -47,12 +47,12 @@ export function createApp(config: Config, store: Store, log: Log = () => {}) {
             if (!config.commentPrefix || payload.action !== "created" || !body.startsWith(config.commentPrefix))
                 return res.send({ success: true, message: "ignored comment" });
             if (payload.issue?.pull_request) return res.send({ success: true, message: "ignored pull request" });
-            message = formatCommentMessage(payload, config.commentPrefix, config.commentPreview);
+            message = formatCommentMessage(payload, config.commentPrefix, config.commentPreview, config.showDetails !== false);
         } else if (event === "issues") {
             if (!config.issueActions.includes(payload.action))
                 return res.send({ success: true, message: `ignored issue action ${payload.action}` });
             if (payload.issue?.pull_request) return res.send({ success: true, message: "ignored pull request" });
-            message = formatIssueMessage(payload, config.bodyPreview);
+            message = formatIssueMessage(payload, config.bodyPreview, config.showDetails !== false);
         } else return res.send({ success: true, message: `ignored ${event} event` });
 
         // GitHub retries deliveries it thinks failed; don't post the same one twice.

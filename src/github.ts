@@ -50,8 +50,8 @@ const ACTION_TEXT: Record<string, [string, string]> = {
     labeled: ["🏷️", "Issue labelled"],
 };
 
-// First line: the issue itself, in bold. Second: what happened, where, by whom, labels.
-export function formatIssueMessage(payload: any, bodyPreview: number) {
+// First line: the issue itself, in bold. Second (unless GITHUB_SHOW_DETAILS=false): what happened, where, by whom, labels.
+export function formatIssueMessage(payload: any, bodyPreview: number, details = true) {
     const { action, issue, repository, sender } = payload;
     const [emoji, verb] = ACTION_TEXT[action] ?? ["🐙", `Issue ${action}`];
     const meta = [`${verb} in ${repository.full_name}`];
@@ -59,7 +59,8 @@ export function formatIssueMessage(payload: any, bodyPreview: number) {
     if (who) meta.push(`by ${who}`);
     const labels = (issue.labels ?? []).map((l: any) => l.name).filter(Boolean);
     if (labels.length) meta.push(labels.join(", "));
-    const lines = [`${emoji} *#${issue.number} ${issue.title}*`, meta.join(" · ")];
+    const lines = [`${emoji} *#${issue.number} ${issue.title}*`];
+    if (details) lines.push(meta.join(" · "));
 
     if (action === "opened" && bodyPreview > 0 && issue.body?.trim()) {
         const body = chatText(issue.body);
@@ -71,11 +72,12 @@ export function formatIssueMessage(payload: any, bodyPreview: number) {
 }
 
 // A new comment that starts with the configured prefix (see GITHUB_COMMENT_PREFIX).
-export function formatCommentMessage(payload: any, prefix: string, max: number) {
+export function formatCommentMessage(payload: any, prefix: string, max: number, details = true) {
     const { issue, comment, repository } = payload;
     const meta = [`Comment in ${repository.full_name}`];
     if (comment.user?.login) meta.push(`by ${comment.user.login}`);
-    const lines = [`${prefix} *#${issue.number} ${issue.title}*`, meta.join(" · ")];
+    const lines = [`${prefix} *#${issue.number} ${issue.title}*`];
+    if (details) lines.push(meta.join(" · "));
     const body = chatText(String(comment.body ?? "").trim().slice(prefix.length));
     if (max > 0 && body) lines.push("", preview(body, max));
     lines.push("", comment.html_url);

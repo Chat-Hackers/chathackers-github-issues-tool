@@ -7,7 +7,7 @@ import path from "node:path";
 import { after, before, test } from "node:test";
 import { createApp } from "../src/routes";
 import { DASHBOARD_HTML } from "../src/dashboard.generated";
-import { parseRepo } from "../src/github";
+import { formatCommentMessage, formatIssueMessage, parseRepo } from "../src/github";
 import { FileStore, PostgresStore } from "../src/store";
 import { Config } from "../src/types";
 
@@ -202,6 +202,15 @@ test("rules, angle-bracket links and list dashes are tidied for chat", async () 
     const message = sentToHub.at(-1)!.body.message;
     assert.match(message, /\n• https:\/\/a\.io\n• https:\/\/b\.io\n\nJo\n/);
     assert.doesNotMatch(message, /<https|^---$|\n---\n/m);
+});
+
+test("GITHUB_SHOW_DETAILS=false drops the second line (what, where, who, labels)", () => {
+    const issue = formatIssueMessage(issuePayload(), 40, false);
+    assert.match(issue, /^🐙 \*#42 Bot double-posts\*\n\nWhen two/);
+    assert.doesNotMatch(issue, /New issue in|by octocat/);
+    const comment = formatCommentMessage(commentPayload("📣 Reminder"), "📣", 60, false);
+    assert.match(comment, /^📣 \*#42 Bot double-posts\*\n\nReminder\n/);
+    assert.doesNotMatch(comment, /Comment in/);
 });
 
 test("one repo's secret can't be used to post as another repo", async () => {
