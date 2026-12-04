@@ -1,0 +1,94 @@
+import express from "express";
+import path from "path";
+import { adminRoutes } from "./admin";
+import { handleCommand, isCommand } from "./commands";
+import { formatIssueMessage, verifySignature } from "./github";
+import { sendToGroup } from "./hub";
+import { LinkStore } from "./store";
+import { Config, MatrixEvent } from "./types";
+
+export function createApp(config: Config, log: (msg: string, extra?: object) => void = () => {}) {
+    const app = express();
+    const store = new LinkStore(config.dataFile);
+    let botUserId: string | undefined;
+
+    // GitHub retries deliveries it thinks failed; don't post the same one twice.
+    const seenDeliveries = new Set<string>();
+
+    // ---- GitHub webhook: needs the raw body to check the signature ----
+    app.post("/github", express.raw({ type: "*/*", limit: "5mb" }), async (req, res) => {
+        const raw: Buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.from("");
+        const event = req.header("x-github-event");
+        const delivery = req.header("x-github-delivery");
+
+        if (!config.webhookSecret) {
+            log("webhook refused: GITHUB_WEBHOOK_SECRET not set");
+            return res.status(503).send({ success: false, message: "webhook secret not configured" });
+        }
+        if (!verifySignature(config.webhookSecret, raw, req.header("x-hub-signature-256"))) {
+            log("webhook refused: bad signature", { event, delivery });
+            return res.status(401).send({ success: false, message: "bad signature" });
+        }
+
+        let payload: any;
+        try { payload = JSON.parse(raw.toString("utf8")); }
+        catch { return res.status(400).send({ success: false, message: "body is not JSON (set content type to application/json)" }); }
+
+        if (event === "ping") {
+            log("GitHub ping", { repo: payload.repository?.full_name });
+            return res.send({ success: true, message: "pong" });
+        }
+        if (event !== "issues") return res.send({ success: true, message: `ignored ${event} event` });
+        if (!config.issueActions.includes(payload.action))
+            return res.send({ success: true, message: `ignored issue action ${payload.action}` });
+        if (payload.issue?.pull_request) return res.send({ success: true, message: "ignored pull request" });
+
+        if (delivery) {
+            if (seenDeliveries.has(delivery)) return res.send({ success: true, message: "already delivered" });
+            seenDeliveries.add(delivery);
+            if (seenDeliveries.size > 1000) seenDeliveries.delete(seenDeliveries.values().next().value!);
+        }
+
+        const repo = payload.repository?.full_name ?? "";
+        const rooms = store.roomsFor(repo);
+        log("issue event", { repo, action: payload.action, number: payload.issue?.number, groups: rooms.length });
+        if (!rooms.length) return res.send({ success: true, message: `no groups linked to ${repo}`, sent: 0 });
+
+        const message = formatIssueMessage(payload, config.bodyPreview);
+        const results = await Promise.all(rooms.map(room => sendToGroup(config, room, message)));
+        results.forEach((r, i) => { if (!r.success) log("  posting FAILED", { room: rooms[i], error: r.message }); });
+        const sent = results.filter(r => r.success).length;
+        res.send({ success: true, sent, failed: rooms.length - sent });
+    });
+
+    // ---- Tool hub: chat events in, replies out ----
+    app.post("/", express.json(), (req, res) => {
+        const event: MatrixEvent | undefined = req.body?.event;
+        botUserId = req.body?.botUserId ?? botUserId;
+        if (!event?.room_id) return res.status(400).send({ success: false, message: "no event" });
+
+        store.seen(event.room_id);
+        if (event.type !== "m.room.message" || event.sender === botUserId || !isCommand(event))
+            return res.send({ success: true });
+
+        log("command", { room: event.room_id, body: event.content.body });
+        const message = handleCommand(event, store, config);
+        res.send({ success: true, response: [{ message }] });
+    });
+
+    // ---- Dashboard ----
+    app.get("/api/status", (_req, res) => {
+        res.send({
+            webhookUrl: `${config.toolUrl}/github`,
+            issueActions: config.issueActions,
+            hubConfigured: Boolean(config.hubUrl && config.toolSecret),
+            webhookSecretSet: Boolean(config.webhookSecret),
+            dashboardPasswordSet: Boolean(config.dashboardPassword),
+        });
+    });
+
+    app.use("/api/admin", express.json(), adminRoutes(config, store, log));
+    app.get("/", (_req, res) => res.sendFile(path.resolve(__dirname, "../../public/index.html")));
+
+    return app;
+}

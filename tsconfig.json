@@ -1,0 +1,13 @@
+{
+  "exclude": ["./public", "./dist"],
+  "compilerOptions": {
+    "target": "es2022",
+    "outDir": "./dist",
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["ES2022"],
+    "strict": true
+  }
+}

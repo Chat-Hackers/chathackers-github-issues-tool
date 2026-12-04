@@ -1,0 +1,106 @@
+# 🐙 GitHub Issues: a Chat Hackers tool
+
+Posts a message in a WhatsApp or Signal group whenever a linked GitHub repo gets a new issue.
+
+```
+🐙 New issue in CampaignLab/Chat-Tool
+#42 Bot double-posts
+by octocat
+Labels: bug
+
+When two people react at once the bot po…
+
+https://github.com/CampaignLab/Chat-Tool/issues/42
+```
+
+## How it works
+
+```
+GitHub repo ──webhook──▶ this tool (/github) ──/api/send──▶ Tool Hub ──▶ Matrix ──▶ WhatsApp/Signal group
+group chat ──"!github link owner/repo"──▶ Tool Hub ──▶ this tool (POST /)
+```
+
+- **GitHub → tool:** the repo has a webhook pointing at `<tool_url>/github`. The tool checks
+  GitHub's signature (`X-Hub-Signature-256`) against `GITHUB_WEBHOOK_SECRET`, so nobody else can
+  make it post.
+- **Tool → group:** it posts through the Tool Hub's `/api/send` with the tool's `secret`, the same
+  way the Catch-Up Summariser does. The hub only delivers while the tool is switched on in that group.
+- **Which group?** A group links a repo by sending `!github link owner/repo`. Links are kept in
+  `data/links.json`. One repo can post to several groups, and one group can follow several repos.
+
+## Dashboard
+
+Open the tool's URL in a browser and sign in with `DASHBOARD_PASSWORD`. For every group the tool
+is switched on in, you can:
+
+- **link and unlink repos** (the group gets a short message saying what changed),
+- **name the group**, since Matrix only gives the tool an id like `!abc:matrix.campaignlab.uk`,
+- **send a test message**, handy for working out which group is which.
+
+A group shows up once the tool is on there and someone has sent a message. If `DASHBOARD_PASSWORD`
+is empty the controls are off and the page only shows status. After 10 wrong passwords it locks for a minute.
+
+## In the group
+
+You can also do the linking from the chat:
+
+| Command | |
+|---|---|
+| `!github link owner/repo` | post this repo's new issues here (a github.com URL works too) |
+| `!github unlink owner/repo` | stop |
+| `!github list` | repos linked to this group |
+| `!github help` | setup steps, including the webhook URL |
+
+## Running it
+
+```bash
+npm install
+cp .env.example .env    # fill in the four values at the top
+npm run dev             # builds, starts on port 5077, writes github-issues.json
+```
+
+1. **Expose it**: `ngrok http 5077`, and put the https URL in `.env` as `tool_url`. Restart.
+2. **Register it**: paste `github-issues.json` into the *Registration JSONs* tab of the hack sheet
+   and ask John to add it to the Tool Hub. It includes `secret`, which is what lets the tool post
+   by itself.
+3. **Switch it on** in your group (⚙️, then react to GitHub Issues), send any message, then link a
+   repo from the dashboard (or send `!github link owner/repo`).
+4. **Add the webhook on GitHub**: repo **Settings → Webhooks → Add webhook**
+   - Payload URL: `<tool_url>/github`
+   - Content type: `application/json`
+   - Secret: the same value as `GITHUB_WEBHOOK_SECRET`
+   - Events: *Let me select individual events* → **Issues** only
+
+   GitHub sends a ping straight away; a green tick in *Recent Deliveries* means it reached the tool.
+5. Open an issue. It should appear in the group within a few seconds.
+
+If ngrok restarts and the URL changes, update `tool_url`, the registration JSON, **and** the GitHub
+webhook's Payload URL.
+
+### Settings (`.env`)
+
+| | |
+|---|---|
+| `tool_url` | public URL of this tool (ngrok / cloudflare) |
+| `hub_url` | base URL of the Tool Hub |
+| `github_tool_secret` | the `secret` in the registration JSON |
+| `GITHUB_WEBHOOK_SECRET` | the secret you also give GitHub |
+| `DASHBOARD_PASSWORD` | password for the dashboard controls; empty turns them off |
+| `GITHUB_ISSUE_ACTIONS` | which actions to post, default `opened` (e.g. `opened,reopened,closed`) |
+| `GITHUB_BODY_PREVIEW` | characters of the issue text to include, default `200`, `0` for none |
+| `PORT` | default `5077` |
+
+## Notes
+
+- The registration uses `event_types: { active: [...], passive: [...] }`, which is what the current
+  Tool Hub reads (`src/index.ts`, `handleToolEvent`). A flat list means the hub forwards nothing.
+  Commands are *active*, so in a group set to admin-only only admins can link repos from the chat.
+- Pull requests aren't posted (GitHub sometimes sends them as issue events).
+- GitHub retries deliveries; the same delivery is never posted twice.
+- The dashboard at `GET /` shows whether the hub and webhook secrets are set and which repos are linked.
+- Anyone in a group where the tool is on can link a repo there. That only controls *where* posts go;
+  a repo still needs its admin to add the webhook before anything is posted.
+
+## Tests
+
+`npm test` runs the tool against a fake Tool Hub and sends it signed GitHub webhooks.

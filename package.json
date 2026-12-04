@@ -1,0 +1,21 @@
+{
+  "name": "github-issues-tool",
+  "version": "1.0.0",
+  "description": "Chat Hackers tool: posts in a WhatsApp/Signal group whenever a linked GitHub repo gets a new issue",
+  "scripts": {
+    "build": "npx tsc",
+    "start": "node dist/src/index.js",
+    "dev": "npm run build && npm start",
+    "test": "npm run build && node --test dist/test/*.test.js"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^22.7.4",
+    "typescript": "^5.6.2"
+  }
+}
