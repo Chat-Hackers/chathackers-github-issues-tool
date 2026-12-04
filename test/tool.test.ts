@@ -133,9 +133,9 @@ test("new issue is posted to the linked group via the hub (case-insensitive repo
     assert.equal(query.get("toolId"), "github-issues");
     assert.equal(query.get("secret"), "tool-secret");
     console.log("\n--- message posted to the group ---\n" + body.message + "\n---");
-    assert.match(body.message, /New issue in CampaignLab\/Chat-Tool/);
+    assert.match(body.message, /^🐙 \*#42 Bot double-posts\*\nNew issue in CampaignLab\/Chat-Tool · by octocat · bug\n/);
     assert.match(body.message, /#42 Bot double-posts/);
-    assert.match(body.message, /Labels: bug/);
+    assert.doesNotMatch(body.message, /Labels:/);
     assert.match(body.message, /…/);
     assert.match(body.message, /issues\/42$/);
 });
@@ -169,8 +169,7 @@ test("a new comment starting with the prefix is posted; other comments are not",
     assert.equal(sentToHub.length, before + 1);
     const message = sentToHub.at(-1)!.body.message;
     console.log("\n--- comment posted to the group ---\n" + message + "\n---");
-    assert.match(message, /^📣 Comment on #42 Bot double-posts in CampaignLab\/Chat-Tool/);
-    assert.match(message, /by reminder-bot/);
+    assert.match(message, /^📣 \*#42 Bot double-posts\*\nComment in CampaignLab\/Chat-Tool · by reminder-bot\n/);
     assert.match(message, /Reminder: it's been a week/);
     assert.doesNotMatch(message, /📣 📣|\n📣 Reminder/, "the prefix is not repeated in the body");
     assert.match(message, /…/, "long comments are cut to commentPreview");
@@ -194,6 +193,15 @@ test("GitHub markdown escapes and bold are turned into chat-friendly text, keepi
     assert.match(message, /\*Message\*\n\nHi\. See example\.org/);
     assert.doesNotMatch(message, /\\|\*\*/, "no backslash escapes or double asterisks reach the chat");
     assert.doesNotMatch(message, /\n\n\n/, "runs of blank lines are squeezed to one");
+});
+
+test("rules, angle-bracket links and list dashes are tidied for chat", async () => {
+    const payload = issuePayload();
+    payload.issue.body = "- <https://a.io>\n- <https://b.io>\n\n---\nJo";
+    await webhook(payload);
+    const message = sentToHub.at(-1)!.body.message;
+    assert.match(message, /\n• https:\/\/a\.io\n• https:\/\/b\.io\n\nJo\n/);
+    assert.doesNotMatch(message, /<https|^---$|\n---\n/m);
 });
 
 test("one repo's secret can't be used to post as another repo", async () => {

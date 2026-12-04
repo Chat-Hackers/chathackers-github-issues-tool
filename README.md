@@ -114,8 +114,8 @@ message on an existing issue, for example a scheduled reminder. Everything else 
 replies, edits, deletions and comments on pull requests.
 
 ```
-📣 Comment on #12 Application: Jane Doe in owner/repo
-by github-actions[bot]
+📣 *#12 Application: Jane Doe*
+Comment in owner/repo · by github-actions[bot]
 
 Reminder: it's been a week. Has the onboarding call happened?
 
